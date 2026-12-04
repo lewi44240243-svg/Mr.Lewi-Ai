@@ -271,11 +271,15 @@ async function sendMessage() {
     const recentContext = conversationHistory.slice(-16);
     const contents = [...recentContext, { role: "user", parts: userParts }];
 
-    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${CONFIG.GEMINI_MODEL}:generateContent?key=${CONFIG.GEMINI_API_KEY}`;
+        const endpoint = `https://googleapis.com{CONFIG.GEMINI_MODEL}:generateContent`;
 
     const response = await fetch(endpoint, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: {
+        "Content-Type": "application/json",
+        "x-goog-api-key": CONFIG.GEMINI_API_KEY
+      },
+
       body: JSON.stringify({
         systemInstruction: {
           parts: [{
