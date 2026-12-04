@@ -271,7 +271,7 @@ async function sendMessage() {
     const recentContext = conversationHistory.slice(-16);
     const contents = [...recentContext, { role: "user", parts: userParts }];
 
-            const endpoint = "https://googleapis.com" + CONFIG.GEMINI_MODEL + ":generateContent";
+                const endpoint = ["https://googleapis.com", "v1beta", "models", CONFIG.GEMINI_MODEL + ":generateContent"].join("/");
     
     const response = await fetch(endpoint, {
       method: "POST",
