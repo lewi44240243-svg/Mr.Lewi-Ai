@@ -1,62 +1,81 @@
+
 import express from 'express';
 import dotenv from 'dotenv';
 import helmet from 'helmet';
 import rateLimit from 'express-rate-limit';
 import jwt from 'jsonwebtoken';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { timingSafeEqual } from 'node:crypto';
+import { initializeApp, cert, getApps } from 'firebase-admin/app';
+import { getFirestore, FieldValue } from 'firebase-admin/firestore';
 
 dotenv.config();
 
-const app = express();
-const PORT = process.env.PORT || 3000;
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const requiredEnv = [
+  'GEMINI_API_KEY',
+  'APP_PASSCODE',
+  'JWT_SECRET',
+  'FIREBASE_PROJECT_ID',
+  'FIREBASE_CLIENT_EMAIL',
+  'FIREBASE_PRIVATE_KEY'
+];
 
-const required = ['GEMINI_API_KEY', 'APP_PASSCODE', 'JWT_SECRET'];
-const missing = required.filter((key) => !process.env[key]);
-
-if (missing.length) {
-  console.error(`Missing required environment variables: ${missing.join(', ')}`);
-  process.exit(1);
+for (const key of requiredEnv) {
+  if (!process.env[key]) {
+    console.error(`Missing environment variable: ${key}`);
+    process.exit(1);
+  }
 }
 
-app.use(helmet({ contentSecurityPolicy: false }));
-app.use(express.json({ limit: '25mb' }));
+const firebaseApp = getApps().length
+  ? getApps()[0]
+  : initializeApp({
+      credential: cert({
+        projectId: process.env.FIREBASE_PROJECT_ID,
+        clientEmail: process.env.FIREBASE_CLIENT_EMAIL,
+        privateKey: process.env.FIREBASE_PRIVATE_KEY.replace(/\\n/g, '\n')
+      })
+    });
 
-app.use('/api/', rateLimit({
-  windowMs: 60_000,
-  limit: 40,
-  standardHeaders: 'draft-7',
-  legacyHeaders: false
+const db = getFirestore(firebaseApp);
+const chatCollection = db.collection('mrlewi_chat');
+
+const app = express();
+const PORT = process.env.PORT || 3000;
+
+app.use(helmet({
+  contentSecurityPolicy: false
 }));
+app.use(express.json({ limit: '10mb' }));
 
-function requireAuth(req, res, next) {
+const apiLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 100
+});
+
+app.use('/api/', apiLimiter);
+
+function authMiddleware(req, res, next) {
   const header = req.headers.authorization || '';
-  const token = header.startsWith('Bearer ') ? header.slice(7) : '';
+  const token = header.startsWith('Bearer ')
+    ? header.slice(7)
+    : '';
+
+  if (!token) {
+    return res.status(401).json({ error: 'Login required' });
+  }
 
   try {
-    if (!token) throw new Error('Missing token');
     req.user = jwt.verify(token, process.env.JWT_SECRET);
     next();
   } catch {
-    res.status(401).json({
-      error: 'Session expired. Please unlock Mr.Lewi again.'
-    });
+    return res.status(401).json({ error: 'Invalid or expired token' });
   }
 }
 
 app.post('/api/login', (req, res) => {
-  const supplied = String(req.body?.passcode || '');
-  const expected = String(process.env.APP_PASSCODE || '');
+  const { password } = req.body || {};
 
-  const a = Buffer.from(supplied);
-  const b = Buffer.from(expected);
-
-  const valid = a.length === b.length && timingSafeEqual(a, b);
-
-  if (!valid) {
-    return res.status(401).json({ error: 'Incorrect passcode. Try again.' });
+  if (password !== process.env.APP_PASSCODE) {
+    return res.status(401).json({ error: 'Incorrect password' });
   }
 
   const token = jwt.sign(
@@ -68,114 +87,159 @@ app.post('/api/login', (req, res) => {
   res.json({ token });
 });
 
-app.post('/api/chat', requireAuth, async (req, res) => {
+app.get('/api/history', authMiddleware, async (req, res) => {
   try {
-    const contents = req.body?.contents;
+    const snapshot = await chatCollection.get();
 
-    if (!Array.isArray(contents) || contents.length === 0) {
-      return res.status(400).json({
-        error: 'Chat contents are required.'
-      });
-    }
+    const history = snapshot.docs.map(doc => {
+      const data = doc.data();
 
-    const model = String(
-      req.body?.model || 'gemini-2.5-flash'
-    ).replace(/[^a-zA-Z0-9._-]/g, '');
-
-    const endpoint =
-      `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
-
-    const upstream = await fetch(endpoint, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-goog-api-key': process.env.GEMINI_API_KEY
-      },
-      body: JSON.stringify({
-        systemInstruction: {
-          parts: [{
-            text: "You are Mr.Lewi's elite Personal AI assistant. Provide deep, structured, accurate analysis and up-to-date daily news. Use Google Search when needed for current events, facts, and verification. Always respond clearly in the language the user asks in (Amharic or English)."
-          }]
-        },
-        contents,
-        tools: [{ googleSearch: {} }]
-      })
+      return {
+        id: doc.id,
+        role: data.Role || 'user',
+        text: data.Text || '',
+        createdAt: data.createdAt?.toDate
+          ? data.createdAt.toDate().toISOString()
+          : null,
+        sources: data.sources || []
+      };
     });
 
-    const data = await upstream.json();
+    history.sort((a, b) => {
+      return new Date(a.createdAt || 0) - new Date(b.createdAt || 0);
+    });
 
-    if (!upstream.ok) {
-      const message =
-        data?.error?.message ||
-        `Gemini request failed (${upstream.status}).`;
-
-      return res.status(upstream.status).json({ error: message });
-    }
-
-    res.json(data);
+    res.json({ history });
   } catch (error) {
-    console.error('Gemini request error:', error);
-    res.status(500).json({
-      error: 'Server could not complete the AI request.'
-    });
+    console.error('History read error:', error);
+    res.status(500).json({ error: 'Could not load chat history' });
   }
 });
 
-app.post('/api/telegram', requireAuth, async (req, res) => {
+app.post('/api/history', authMiddleware, async (req, res) => {
   try {
-    const token = process.env.TELEGRAM_BOT_TOKEN;
-    const chatId = process.env.TELEGRAM_CHAT_ID;
+    const { role, text } = req.body || {};
 
-    if (!token || !chatId) {
-      return res.status(503).json({
-        error: 'Telegram is not configured on the server.'
+    if (!['user', 'model'].includes(role) || typeof text !== 'string') {
+      return res.status(400).json({ error: 'Invalid message data' });
+    }
+
+    const docRef = await chatCollection.add({
+      Role: role,
+      Text: text,
+      createdAt: FieldValue.serverTimestamp(),
+      sources: []
+    });
+
+    res.json({ success: true, id: docRef.id });
+  } catch (error) {
+    console.error('History save error:', error);
+    res.status(500).json({ error: 'Could not save message' });
+  }
+});
+
+app.post('/api/chat', authMiddleware, async (req, res) => {
+  try {
+    const { message, attachment } = req.body || {};
+
+    if (!message && !attachment) {
+      return res.status(400).json({ error: 'Message is required' });
+    }
+
+    const parts = [];
+
+    if (message) {
+      parts.push({ text: message });
+    }
+
+    if (attachment?.data && attachment?.mimeType) {
+      parts.push({
+        inlineData: {
+          mimeType: attachment.mimeType,
+          data: attachment.data
+        }
       });
     }
 
-    const text = String(req.body?.text || '').slice(0, 4000);
-
-    if (!text) {
-      return res.status(400).json({
-        error: 'Message text is required.'
-      });
-    }
-
-    const upstream = await fetch(
-      `https://api.telegram.org/bot${token}/sendMessage`,
+    const response = await fetch(
+      'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent',
       {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ chat_id: chatId, text })
+        headers: {
+          'Content-Type': 'application/json',
+          'x-goog-api-key': process.env.GEMINI_API_KEY
+        },
+        body: JSON.stringify({
+          contents: [{ role: 'user', parts }],
+          tools: [{ googleSearch: {} }]
+        })
       }
     );
 
-    const data = await upstream.json();
+    const data = await response.json();
 
-    if (!upstream.ok || !data.ok) {
-      return res.status(502).json({
-        error: data.description || 'Telegram send failed.'
+    if (!response.ok) {
+      console.error('Gemini API error:', data);
+      return res.status(response.status).json({
+        error: data.error?.message || 'Gemini API request failed'
       });
     }
 
-    res.json({ ok: true });
-  } catch (error) {
-    console.error('Telegram request error:', error);
-    res.status(500).json({
-      error: 'Server could not send the Telegram message.'
+    const answer =
+      data.candidates?.[0]?.content?.parts
+        ?.map(part => part.text || '')
+        .join('') || 'No response received.';
+
+    res.json({
+      reply: answer,
+      sources: data.candidates?.[0]?.groundingMetadata?.groundingChunks || []
     });
+  } catch (error) {
+    console.error('Chat error:', error);
+    res.status(500).json({ error: 'Chat request failed' });
   }
 });
 
-app.get('/api/health', (_req, res) => {
-  res.json({ ok: true, app: 'Mr.Lewi Personal AI' });
+app.post('/api/telegram', authMiddleware, async (req, res) => {
+  try {
+    const { message } = req.body || {};
+
+    if (!process.env.TELEGRAM_BOT_TOKEN ||
+        !process.env.TELEGRAM_CHAT_ID) {
+      return res.status(400).json({ error: 'Telegram is not configured' });
+    }
+
+    const response = await fetch(
+      `https://api.telegram.org/bot${process.env.TELEGRAM_BOT_TOKEN}/sendMessage`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          chat_id: process.env.TELEGRAM_CHAT_ID,
+          text: message
+        })
+      }
+    );
+
+    const data = await response.json();
+
+    if (!response.ok || !data.ok) {
+      return res.status(500).json({ error: 'Telegram message failed' });
+    }
+
+    res.json({ success: true });
+  } catch (error) {
+    console.error('Telegram error:', error);
+    res.status(500).json({ error: 'Telegram request failed' });
+  }
 });
 
-app.use(express.static(path.join(__dirname, 'public')));
-
-app.get('*', (_req, res) => {
-  res.sendFile(path.join(__dirname, 'public', 'index.html'));
+app.get('/api/health', (req, res) => {
+  res.json({ status: 'ok' });
 });
+
+app.use(express.static('public'));
 
 app.listen(PORT, () => {
-  console.log(`Mr.Lewi Personal AI listening on port ${PORT}`);
+  console.log(`Mr.Lewi Personal AI running on port ${PORT}`);
 });
