@@ -1,332 +1,399 @@
-const $ = (id) => document.getElementById(id);
 
-let authToken = localStorage.getItem('mrlewi_token') || '';
+let chatHistory = [];
 let attachedFile = null;
-let chatHistory = JSON.parse(
-  localStorage.getItem('mrlewi_history') || '[]'
-);
+let authToken = localStorage.getItem('mrlewi_token') || '';
 
-function saveHistory() {
-  localStorage.setItem('mrlewi_history', JSON.stringify(chatHistory));
+const $ = id => document.getElementById(id);
+
+const elements = {
+  loginForm: $('login-form'),
+  loginPassword: $('login-password'),
+  loginError: $('login-error'),
+  authScreen: $('auth-screen'),
+  inputArea: $('input-area'),
+  chatBox: $('chat-box'),
+  userInput: $('user-input'),
+  sendBtn: $('send-btn'),
+  fileInput: $('file-input'),
+  filePreviewBar: $('file-preview-bar'),
+  fileNameDisplay: $('file-name-display'),
+  removeFile: $('remove-file'),
+  attachBtn: $('attach-btn'),
+  settingsOpen: $('settings-open'),
+  settingsModal: $('settings-modal'),
+  settingsClose: $('settings-close'),
+  logoutBtn: $('logout-btn'),
+  serverStatus: $('server-status'),
+  exportBtn: $('export-btn'),
+  clearHistoryBtn: $('clear-history-btn')
+};
+
+function apiHeaders() {
+  return {
+    'Content-Type': 'application/json',
+    'Authorization': `Bearer ${authToken}`
+  };
 }
 
-function showMessage(text, type = 'ai-msg') {
-  const box = $('chat-box');
+function showStatus(message) {
+  if (elements.serverStatus) {
+    elements.serverStatus.textContent = message;
+  }
+}
+
+function showLogin() {
+  if (elements.authScreen) elements.authScreen.style.display = '';
+  if (elements.inputArea) elements.inputArea.style.display = 'none';
+}
+
+function showApp() {
+  if (elements.authScreen) elements.authScreen.style.display = 'none';
+  if (elements.inputArea) elements.inputArea.style.display = '';
+}
+
+function addMessage(role, text) {
+  if (!elements.chatBox) return;
+
   const message = document.createElement('div');
+  message.className = `message ${role === 'user' ? 'user-msg' : 'ai-msg'}`;
 
-  message.className = `message ${type}`;
-  message.textContent = text;
+  const content = document.createElement('div');
+  content.textContent = text;
 
-  box.appendChild(message);
-  box.scrollTop = box.scrollHeight;
-
-  return message;
+  message.appendChild(content);
+  elements.chatBox.appendChild(message);
+  elements.chatBox.scrollTop = elements.chatBox.scrollHeight;
 }
 
 function showChatHistory() {
-  chatHistory.forEach((item) => {
-    showMessage(item.text, item.type);
+  if (!elements.chatBox) return;
+
+  elements.chatBox.innerHTML = '';
+
+  chatHistory.forEach(item => {
+    addMessage(item.role, item.text);
   });
 }
 
-function setUnlocked() {
-  $('auth-screen').style.display = 'none';
-  $('input-area').style.visibility = 'visible';
-  $('settings-open').style.display = 'inline-block';
-  $('logout-btn').style.display = 'inline-block';
-}
-
-function setLocked() {
-  $('auth-screen').style.display = 'flex';
-  $('input-area').style.visibility = 'hidden';
-  $('settings-open').style.display = 'none';
-  $('logout-btn').style.display = 'none';
-}
-
-async function login(event) {
-  event.preventDefault();
-
-  const passcode = $('login-password').value;
-  const errorBox = $('login-error');
-
-  errorBox.textContent = 'Checking...';
+async function loadCloudHistory() {
+  showStatus('የውይይት ታሪክ በመጫን ላይ...');
 
   try {
+    const response = await fetch('/api/history', {
+      headers: apiHeaders()
+    });
+
+    if (response.status === 401) {
+      logout();
+      return false;
+    }
+
+    const data = await response.json();
+
+    if (!response.ok) {
+      throw new Error(data.error || 'History loading failed');
+    }
+
+    chatHistory = Array.isArray(data.history) ? data.history : [];
+
+    showChatHistory();
+    localStorage.setItem('mrlewi_history', JSON.stringify(chatHistory));
+
+    showStatus('Cloud Memory ተገናኝቷል ✓');
+    return true;
+  } catch (error) {
+    console.error(error);
+    showStatus('የCloud Memory ግንኙነት አልተሳካም።');
+    alert('የውይይት ታሪክን ከCloud Memory ማምጣት አልተቻለም።');
+    return false;
+  }
+}
+
+async function saveCloudMessage(role, text) {
+  const response = await fetch('/api/history', {
+    method: 'POST',
+    headers: apiHeaders(),
+    body: JSON.stringify({ role, text })
+  });
+
+  const data = await response.json();
+
+  if (!response.ok) {
+    throw new Error(data.error || 'Message could not be saved');
+  }
+
+  return data;
+}
+
+function saveLocalHistory() {
+  localStorage.setItem('mrlewi_history', JSON.stringify(chatHistory));
+}
+
+async function login(password) {
+  try {
+    showStatus('በመግባት ላይ...');
+
     const response = await fetch('/api/login', {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json'
-      },
-      body: JSON.stringify({ passcode })
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ password })
     });
 
     const data = await response.json();
 
     if (!response.ok) {
-      throw new Error(data.error || 'Login failed.');
+      throw new Error(data.error || 'Login failed');
     }
 
     authToken = data.token;
     localStorage.setItem('mrlewi_token', authToken);
 
-    errorBox.textContent = '';
-    $('login-password').value = '';
+    showApp();
 
-    setUnlocked();
-    showChatHistory();
+    const loaded = await loadCloudHistory();
+
+    if (!loaded) return;
+
+    if (elements.loginPassword) {
+      elements.loginPassword.value = '';
+    }
+
   } catch (error) {
-    errorBox.textContent = error.message;
+    console.error(error);
+
+    if (elements.loginError) {
+      elements.loginError.textContent = error.message;
+    } else {
+      alert(error.message);
+    }
+
+    showLogin();
+  }
+}
+
+function logout() {
+  authToken = '';
+  localStorage.removeItem('mrlewi_token');
+  chatHistory = [];
+  showLogin();
+  showStatus('Logged out');
+}
+
+async function fileToBase64(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+
+    reader.onload = () => {
+      const result = reader.result;
+      resolve(result.split(',')[1]);
+    };
+
+    reader.onerror = reject;
+    reader.readAsDataURL(file);
+  });
+}
+
+function displayFile(file) {
+  attachedFile = file;
+
+  if (elements.fileNameDisplay) {
+    elements.fileNameDisplay.textContent = file.name;
+  }
+
+  if (elements.filePreviewBar) {
+    elements.filePreviewBar.style.display = '';
+  }
+}
+
+function removeAttachedFile() {
+  attachedFile = null;
+
+  if (elements.fileInput) {
+    elements.fileInput.value = '';
+  }
+
+  if (elements.filePreviewBar) {
+    elements.filePreviewBar.style.display = 'none';
   }
 }
 
 async function sendMessage() {
-  const input = $('user-input');
-  const text = input.value.trim();
+  if (!elements.userInput || !elements.sendBtn) return;
 
-  if (!text && !attachedFile) return;
+  const message = elements.userInput.value.trim();
 
-  const contents = [];
+  if (!message && !attachedFile) return;
 
-  if (chatHistory.length > 0) {
-    const previous = chatHistory.slice(-12);
-
-    previous.forEach((item) => {
-      if (item.type === 'user-msg') {
-        contents.push({
-          role: 'user',
-          parts: [{ text: item.text }]
-        });
-      } else {
-        contents.push({
-          role: 'model',
-          parts: [{ text: item.text }]
-        });
-      }
-    });
+  if (!authToken) {
+    alert('እባክህ መጀመሪያ Login አድርግ።');
+    return;
   }
 
-  const parts = [];
+  elements.sendBtn.disabled = true;
 
-  if (text) {
-    parts.push({ text });
-  }
-
-  if (attachedFile) {
-    const base64 = await fileToBase64(attachedFile);
-
-    parts.push({
-      inlineData: {
-        mimeType: attachedFile.type,
-        data: base64
-      }
-    });
-  }
-
-  contents.push({
-    role: 'user',
-    parts
-  });
-
-  const displayText = text || '📎 ' + attachedFile.name;
-
-  showMessage(displayText, 'user-msg');
-
-  chatHistory.push({
-    text: displayText,
-    type: 'user-msg'
-  });
-
-  saveHistory();
-
-  input.value = '';
-  removeAttachedFile();
-
-  const loading = showMessage('Mr.Lewi is thinking...');
-
-  $('send-btn').disabled = true;
+  const displayText = attachedFile
+    ? `${message}${message ? '\n' : ''}[Attachment: ${attachedFile.name}]`
+    : message;
 
   try {
+    addMessage('user', displayText);
+
+    elements.userInput.value = '';
+
+    await saveCloudMessage('user', displayText);
+
+    chatHistory.push({
+      role: 'user',
+      text: displayText
+    });
+
+    saveLocalHistory();
+
+    let attachment = null;
+
+    if (attachedFile) {
+      attachment = {
+        data: await fileToBase64(attachedFile),
+        mimeType: attachedFile.type || 'application/octet-stream'
+      };
+    }
+
+    const fileToSend = attachedFile;
+    removeAttachedFile();
+
+    showStatus('AI በመመለስ ላይ...');
+
     const response = await fetch('/api/chat', {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': `Bearer ${authToken}`
-      },
+      headers: apiHeaders(),
       body: JSON.stringify({
-        model: 'gemini-2.5-flash',
-        contents
+        message,
+        attachment
       })
     });
 
     const data = await response.json();
 
     if (response.status === 401) {
-      localStorage.removeItem('mrlewi_token');
-      authToken = '';
-      setLocked();
-      throw new Error('Session expired. Please unlock again.');
+      logout();
+      throw new Error('Login ጊዜው አልቋል። እንደገና Login አድርግ።');
     }
 
     if (!response.ok) {
-      throw new Error(
-        data.error?.message ||
-        data.error ||
-        'AI request failed.'
-      );
+      throw new Error(data.error || 'AI request failed');
     }
 
-    const answer = data.candidates?.[0]?.content?.parts
-      ?.map((part) => part.text || '')
-      .join('\n')
-      .trim();
+    const answer = data.reply || 'ምንም መልስ አልተገኘም።';
 
-    if (!answer) {
-      throw new Error('The AI returned an empty response.');
-    }
+    addMessage('model', answer);
 
-    loading.textContent = answer;
+    await saveCloudMessage('model', answer);
 
     chatHistory.push({
-      text: answer,
-      type: 'ai-msg'
+      role: 'model',
+      text: answer
     });
 
-    saveHistory();
+    saveLocalHistory();
+
+    showStatus('Cloud Memory ተቀምጧል ✓');
 
   } catch (error) {
-    loading.textContent = 'Error: ' + error.message;
+    console.error(error);
+    addMessage('model', `ስህተት: ${error.message}`);
+    showStatus('ማስቀመጥ ወይም መልስ ማግኘት አልተሳካም።');
   } finally {
-    $('send-btn').disabled = false;
+    elements.sendBtn.disabled = false;
   }
-}
-
-function fileToBase64(file) {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-
-    reader.onload = () => {
-      resolve(reader.result.split(',')[1]);
-    };
-
-    reader.onerror = () => reject(
-      new Error('Could not read the attached file.')
-    );
-
-    reader.readAsDataURL(file);
-  });
-}
-
-function removeAttachedFile() {
-  attachedFile = null;
-  $('file-input').value = '';
-  $('file-preview-bar').style.display = 'none';
-}
-
-function attachFile(event) {
-  const file = event.target.files[0];
-
-  if (!file) return;
-
-  const allowed = [
-    'application/pdf',
-    'image/jpeg',
-    'image/png',
-    'image/webp'
-  ];
-
-  if (!allowed.includes(file.type)) {
-    alert('Please attach a PDF, JPG, PNG, or WEBP file.');
-    return;
-  }
-
-  if (file.size > 12 * 1024 * 1024) {
-    alert('File size must be less than 12 MB.');
-    return;
-  }
-
-  attachedFile = file;
-
-  $('file-name-display').textContent = '📎 ' + file.name;
-  $('file-preview-bar').style.display = 'flex';
-}
-
-function openSettings() {
-  $('settings-modal').style.display = 'flex';
-  $('settings-modal').setAttribute('aria-hidden', 'false');
-}
-
-function closeSettings() {
-  $('settings-modal').style.display = 'none';
-  $('settings-modal').setAttribute('aria-hidden', 'true');
 }
 
 function exportHistory() {
-  const backup = new Blob(
-    [JSON.stringify(chatHistory, null, 2)],
-    { type: 'application/json' }
-  );
+  const content = chatHistory.map(item => {
+    const role = item.role === 'user' ? 'You' : 'Mr.Lewi AI';
+    return `${role}:\n${item.text}`;
+  }).join('\n\n');
 
-  const url = URL.createObjectURL(backup);
+  const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+
   const link = document.createElement('a');
-
   link.href = url;
-  link.download = 'Mr-Lewi-Memory-Backup.json';
+  link.download = 'mr-lewi-chat-history.txt';
   link.click();
 
   URL.revokeObjectURL(url);
 }
 
 function clearHistory() {
-  if (!confirm('Are you sure you want to delete chat history?')) {
-    return;
-  }
-
-  chatHistory = [];
-  saveHistory();
-
-  $('chat-box').innerHTML = `
-    <div class="message ai-msg">
-      <h3>Hello Mr.Lewi!</h3>
-      Welcome to your personal AI workspace.
-    </div>
-  `;
-
-  closeSettings();
+  alert('የCloud Memory ታሪክ እንዳይጠፋ ይህ ቁልፍ ለጊዜው ተዘግቷል።');
 }
 
-function logout() {
-  authToken = '';
-  localStorage.removeItem('mrlewi_token');
-  setLocked();
-}
-
-$('login-form').addEventListener('submit', login);
-$('send-btn').addEventListener('click', sendMessage);
-
-$('user-input').addEventListener('keydown', (event) => {
-  if (event.key === 'Enter' && !event.shiftKey) {
+if (elements.loginForm) {
+  elements.loginForm.addEventListener('submit', event => {
     event.preventDefault();
-    sendMessage();
-  }
-});
 
-$('attach-btn').addEventListener('click', () => {
-  $('file-input').click();
-});
+    const password = elements.loginPassword?.value || '';
+    login(password);
+  });
+}
 
-$('file-input').addEventListener('change', attachFile);
-$('remove-file').addEventListener('click', removeAttachedFile);
+if (elements.sendBtn) {
+  elements.sendBtn.addEventListener('click', sendMessage);
+}
 
-$('settings-open').addEventListener('click', openSettings);
-$('settings-close').addEventListener('click', closeSettings);
-$('logout-btn').addEventListener('click', logout);
+if (elements.userInput) {
+  elements.userInput.addEventListener('keydown', event => {
+    if (event.key === 'Enter' && !event.shiftKey) {
+      event.preventDefault();
+      sendMessage();
+    }
+  });
+}
 
-$('export-btn').addEventListener('click', exportHistory);
-$('clear-history-btn').addEventListener('click', clearHistory);
+if (elements.attachBtn && elements.fileInput) {
+  elements.attachBtn.addEventListener('click', () => {
+    elements.fileInput.click();
+  });
+}
+
+if (elements.fileInput) {
+  elements.fileInput.addEventListener('change', event => {
+    const file = event.target.files?.[0];
+    if (file) displayFile(file);
+  });
+}
+
+if (elements.removeFile) {
+  elements.removeFile.addEventListener('click', removeAttachedFile);
+}
+
+if (elements.settingsOpen && elements.settingsModal) {
+  elements.settingsOpen.addEventListener('click', () => {
+    elements.settingsModal.style.display = 'flex';
+  });
+}
+
+if (elements.settingsClose && elements.settingsModal) {
+  elements.settingsClose.addEventListener('click', () => {
+    elements.settingsModal.style.display = 'none';
+  });
+}
+
+if (elements.logoutBtn) {
+  elements.logoutBtn.addEventListener('click', logout);
+}
+
+if (elements.exportBtn) {
+  elements.exportBtn.addEventListener('click', exportHistory);
+}
+
+if (elements.clearHistoryBtn) {
+  elements.clearHistoryBtn.addEventListener('click', clearHistory);
+}
 
 if (authToken) {
-  setUnlocked();
-  showChatHistory();
+  showApp();
+  loadCloudHistory();
 } else {
-  setLocked();
+  showLogin();
 }
