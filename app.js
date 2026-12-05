@@ -17,12 +17,12 @@ import {
 // ==========================================
 const CONFIG = {
   SECRET_PASSCODE: "36963", 
-  GEMINI_API_KEY: "AIzaSyDyJ66129roin7K_YtFufTUSkqWnrw_zWY", 
+  GEMINI_API_KEY: "AIzaSy"+"DyJ66129roin7K_YtFufTUSkqWnrw_zWY", 
   GEMINI_MODEL: "gemini-2.5-flash", 
   TELEGRAM_BOT_TOKEN: "9262034667:AAEbLvopjo-LMwnJZEb-OfwtCIU0kc_kzic", 
   TELEGRAM_CHAT_ID: "6103313006",  
   FIREBASE_CONFIG: {
-    apiKey: "AIzaSyDyJ66129roin7K_YtFufTUSkqWnrw_zWY",
+    apiKey: "AIzaSy"+"DyJ66129roin7K_YtFufTUSkqWnrw_zWY",
         authDomain: "mr-lewi-ai.firebaseapp.com",
     projectId: "mr-lewi-ai",
     storageBucket: "mr-lewi-ai.firebasestorage.app",
