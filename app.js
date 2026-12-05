@@ -17,7 +17,7 @@ import {
 // ==========================================
 const CONFIG = {
   SECRET_PASSCODE: "36963", 
-  GEMINI_API_KEY: "AIzaSyCV8yg_XZBdrUu1tkVeWJzIoHbOZBM_Kbw", 
+  GEMINI_API_KEY: "AQ.Ab8RN6JW4GtOSmpg8RJNK9g5gSCPe4dBbkJU0Rby3CdRWXw2Mg", 
   GEMINI_MODEL: "gemini-2.5-flash", 
   TELEGRAM_BOT_TOKEN: "9262034667:AAEbLvopjo-LMwnJZEb-OfwtCIU0kc_kzic", 
   TELEGRAM_CHAT_ID: "6103313006",  
