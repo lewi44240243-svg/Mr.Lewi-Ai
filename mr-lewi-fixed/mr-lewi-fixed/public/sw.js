@@ -1,5 +1,5 @@
-const CACHE_NAME = "mr-lewi-shell-v1";
-const APP_SHELL = ["/", "/index.html", "/style.css", "/app.js", "/manifest.json", "/icon.svg"];
+const CACHE_NAME = "mr-lewi-shell-v2";
+const APP_SHELL = ["/", "/index.html", "/style.css", "/app.js", "/manifest.json", "/icon.png"];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
