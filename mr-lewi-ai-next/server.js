@@ -172,7 +172,7 @@ async function callGemini(parts) {
       },
       body: JSON.stringify({
         systemInstruction: {
-          parts: [{ text: `You are Mr.Lewi Personal AI. Respond in the same language as the user. Be accurate, explain clearly, and never invent information. ${getAddisAbabaDateContext()}` }]
+          parts: [{ text: `You are Mr.Lewi Personal AI. Respond in the same language as the user. Be accurate, explain clearly, and never invent information. ${process.env.GEMINI_ENABLE_SEARCH === 'true' ? 'Google Search grounding is enabled; use it for current facts and cite only returned sources.' : 'Live web search is not enabled in this deployment. Never pretend to have searched or present current facts as verified; tell the user when a live lookup is needed.'} ${getAddisAbabaDateContext()}` }]
         },
         contents: [{ role: 'user', parts }]
       })
@@ -303,7 +303,7 @@ app.post('/api/chat', authMiddleware, async (req, res) => {
     const useWebSearch = needsWebSearch(message);
     const requestBody = {
       systemInstruction: {
-        parts: [{ text: `You are Mr.Lewi Personal AI. Respond in the same language as the user. Be accurate and clearly say when you are unsure. ${getAddisAbabaDateContext()}` }]
+        parts: [{ text: `You are Mr.Lewi Personal AI. Respond in the same language as the user. Be accurate and clearly say when you are unsure. ${process.env.GEMINI_ENABLE_SEARCH === 'true' ? 'Google Search grounding is enabled; use it for current facts and cite only returned sources.' : 'Live web search is not enabled in this deployment. Never pretend to have searched or present current facts as verified; tell the user when a live lookup is needed.'} ${getAddisAbabaDateContext()}` }]
       },
       contents: [{ role: 'user', parts }],
       ...(useWebSearch && process.env.GEMINI_ENABLE_SEARCH === 'true' ? { tools: [{ googleSearch: {} }] } : {})
@@ -390,8 +390,8 @@ app.get('/api/health', (req, res) => {
 });
 
 app.get('/icon.png', (req, res) => {
-  res.type('image/jpeg');
-  res.sendFile(path.resolve(process.cwd(), '../icon.png'));
+  res.type('image/png');
+  res.sendFile(path.resolve(process.cwd(), 'icon.png'));
 });
 
 app.use(express.static('public'));
