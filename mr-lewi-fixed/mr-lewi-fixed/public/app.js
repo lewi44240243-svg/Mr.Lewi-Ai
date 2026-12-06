@@ -58,16 +58,77 @@ function showApp() {
   if (elements.logoutBtn) elements.logoutBtn.style.display = 'inline-flex';
 }
 
-function addMessage(role, text) {
+function appendLinkedText(container, text) {
+  const value = String(text || '');
+  const urlPattern = /https?:\/\/[^\s<>()]+/gi;
+  let lastIndex = 0;
+  for (const match of value.matchAll(urlPattern)) {
+    const start = match.index;
+    const rawUrl = match[0];
+    container.appendChild(document.createTextNode(value.slice(lastIndex, start)));
+    const cleanUrl = rawUrl.replace(/[.,!?;:]+$/g, '');
+    const trailing = rawUrl.slice(cleanUrl.length);
+    try {
+      const parsed = new URL(cleanUrl);
+      if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+        const link = document.createElement('a');
+        link.href = parsed.href;
+        link.textContent = cleanUrl;
+        link.target = '_blank';
+        link.rel = 'noopener noreferrer';
+        container.appendChild(link);
+      } else {
+        container.appendChild(document.createTextNode(cleanUrl));
+      }
+    } catch {
+      container.appendChild(document.createTextNode(cleanUrl));
+    }
+    if (trailing) container.appendChild(document.createTextNode(trailing));
+    lastIndex = start + rawUrl.length;
+  }
+  container.appendChild(document.createTextNode(value.slice(lastIndex)));
+}
+
+function addMessage(role, text, sources = [], searchEntryPoint = '') {
   if (!elements.chatBox) return;
 
   const message = document.createElement('div');
   message.className = `message ${role === 'user' ? 'user-msg' : 'ai-msg'}`;
-
   const content = document.createElement('div');
-  content.textContent = text;
-
+  appendLinkedText(content, text);
   message.appendChild(content);
+
+  if (Array.isArray(sources) && sources.length) {
+    const sourceBox = document.createElement('div');
+    sourceBox.className = 'message-sources';
+    const heading = document.createElement('strong');
+    heading.textContent = 'ምንጮች / Sources';
+    sourceBox.appendChild(heading);
+    sources.forEach(source => {
+      if (!source || typeof source.uri !== 'string' || !/^https?:\/\//i.test(source.uri)) return;
+      const link = document.createElement('a');
+      link.href = source.uri;
+      link.textContent = source.title || source.uri;
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
+      sourceBox.appendChild(link);
+    });
+    message.appendChild(sourceBox);
+  }
+
+  if (searchEntryPoint) {
+    const searchFrame = document.createElement('iframe');
+    searchFrame.className = 'google-search-suggestions';
+    searchFrame.title = 'Google Search suggestions';
+    searchFrame.setAttribute('sandbox', 'allow-scripts allow-popups allow-popups-to-escape-sandbox');
+    searchFrame.setAttribute('referrerpolicy', 'no-referrer');
+    searchFrame.style.width = '100%';
+    searchFrame.style.height = '110px';
+    searchFrame.style.border = '0';
+    searchFrame.srcdoc = searchEntryPoint;
+    message.appendChild(searchFrame);
+  }
+
   elements.chatBox.appendChild(message);
   elements.chatBox.scrollTop = elements.chatBox.scrollHeight;
 }
@@ -78,7 +139,7 @@ function showChatHistory() {
   elements.chatBox.innerHTML = '';
 
   chatHistory.forEach(item => {
-    addMessage(item.role, item.text);
+    addMessage(item.role, item.text, item.sources || [], item.searchEntryPoint || '');
   });
 }
 
@@ -116,11 +177,11 @@ async function loadCloudHistory() {
   }
 }
 
-async function saveCloudMessage(role, text) {
+async function saveCloudMessage(role, text, sources = [], searchEntryPoint = '') {
   const response = await fetch('/api/history', {
     method: 'POST',
     headers: apiHeaders(),
-    body: JSON.stringify({ role, text })
+    body: JSON.stringify({ role, text, sources, searchEntryPoint })
   });
 
   const data = await response.json();
@@ -292,13 +353,17 @@ async function sendMessage() {
 
     const answer = data.reply || 'ምንም መልስ አልተገኘም።';
 
-    addMessage('model', answer);
+    const sources = Array.isArray(data.sources) ? data.sources : [];
+    const searchEntryPoint = data.searchEntryPoint || '';
+    addMessage('model', answer, sources, searchEntryPoint);
 
-    await saveCloudMessage('model', answer);
+    await saveCloudMessage('model', answer, sources, searchEntryPoint);
 
     chatHistory.push({
       role: 'model',
-      text: answer
+      text: answer,
+      sources,
+      searchEntryPoint
     });
 
     saveLocalHistory();
