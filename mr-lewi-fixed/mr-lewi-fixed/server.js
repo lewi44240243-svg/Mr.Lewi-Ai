@@ -40,6 +40,7 @@ const chatCollection = db.collection('mrlewi_chat');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
+app.set('trust proxy', 1);
 
 app.use(helmet({
   contentSecurityPolicy: false
@@ -101,7 +102,8 @@ app.get('/api/history', authMiddleware, async (req, res) => {
         createdAt: data.createdAt?.toDate
           ? data.createdAt.toDate().toISOString()
           : null,
-        sources: data.sources || []
+        sources: data.sources || [],
+        searchEntryPoint: data.searchEntryPoint || ''
       };
     });
 
@@ -118,7 +120,7 @@ app.get('/api/history', authMiddleware, async (req, res) => {
 
 app.post('/api/history', authMiddleware, async (req, res) => {
   try {
-    const { role, text } = req.body || {};
+    const { role, text, sources = [], searchEntryPoint = '' } = req.body || {};
 
     if (!['user', 'model'].includes(role) || typeof text !== 'string') {
       return res.status(400).json({ error: 'Invalid message data' });
@@ -128,7 +130,10 @@ app.post('/api/history', authMiddleware, async (req, res) => {
       Role: role,
       Text: text,
       createdAt: FieldValue.serverTimestamp(),
-      sources: []
+      sources: Array.isArray(sources)
+        ? sources.slice(0, 12).filter(item => item && typeof item.title === 'string' && typeof item.uri === 'string' && /^https?:\/\//i.test(item.uri)).map(item => ({ title: item.title.slice(0, 200), uri: item.uri.slice(0, 2000) }))
+        : [],
+      searchEntryPoint: typeof searchEntryPoint === 'string' ? searchEntryPoint.slice(0, 30000) : ''
     });
 
     res.json({ success: true, id: docRef.id });
@@ -138,7 +143,22 @@ app.post('/api/history', authMiddleware, async (req, res) => {
   }
 });
 
-app.post('/api/chat', authMiddleware, async (req, res) => {
+function needsWebSearch(message) {
+  return /\b(latest|today|current|recent|news|weather|forecast|price|score|result|update|2026|2025)\b|ዛሬ|አሁን|ወቅታዊ|ዜና|የዛሬ|ዋጋ|ውጤት|ስንት ሰዓት|ምን ተፈጠረ/iu.test(String(message || ''));
+}
+
+function getAddisAbabaDateContext() {
+  const now = new Date();
+  const gregorian = new Intl.DateTimeFormat('en-GB', {
+    dateStyle: 'full', timeStyle: 'short', timeZone: 'Africa/Addis_Ababa'
+  }).format(now);
+  const ethiopian = new Intl.DateTimeFormat('am-ET-u-ca-ethiopic', {
+    dateStyle: 'full', timeZone: 'Africa/Addis_Ababa'
+  }).format(now);
+  return `Current date and time in Addis Ababa, Ethiopia: ${gregorian}. Ethiopian calendar date: ${ethiopian}. Use this live date when asked about today; never guess or reuse an old date.`;
+}
+
+app.post('/api/chat', authMiddleware, async (req, res) =>
   try {
     const { message, attachment } = req.body || {};
 
@@ -161,6 +181,15 @@ app.post('/api/chat', authMiddleware, async (req, res) => {
       });
     }
 
+    const useWebSearch = needsWebSearch(message);
+    const requestBody = {
+      systemInstruction: {
+        parts: [{ text: `You are Mr.Lewi Personal AI. Respond in the same language as the user. Be accurate and clearly say when you are unsure. ${getAddisAbabaDateContext()}` }]
+      },
+      contents: [{ role: 'user', parts }],
+      ...(useWebSearch ? { tools: [{ googleSearch: {} }] } : {})
+    };
+
     const response = await fetch(
       'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent',
       {
@@ -169,9 +198,7 @@ app.post('/api/chat', authMiddleware, async (req, res) => {
           'Content-Type': 'application/json',
           'x-goog-api-key': process.env.GEMINI_API_KEY
         },
-        body: JSON.stringify({
-          contents: [{ role: 'user', parts }]
-        })
+        body: JSON.stringify(requestBody)
       }
     );
 
@@ -189,9 +216,15 @@ app.post('/api/chat', authMiddleware, async (req, res) => {
         ?.map(part => part.text || '')
         .join('') || 'No response received.';
 
+    const grounding = data.candidates?.[0]?.groundingMetadata || {};
+    const sources = (grounding.groundingChunks || [])
+      .filter(chunk => chunk.web?.uri)
+      .map(chunk => ({ title: chunk.web.title || new URL(chunk.web.uri).hostname, uri: chunk.web.uri }));
+
     res.json({
       reply: answer,
-      sources: data.candidates?.[0]?.groundingMetadata?.groundingChunks || []
+      sources,
+      searchEntryPoint: grounding.searchEntryPoint?.renderedContent || ''
     });
   } catch (error) {
     console.error('Chat error:', error);
