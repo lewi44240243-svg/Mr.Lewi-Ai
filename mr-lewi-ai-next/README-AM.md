@@ -1,32 +1,24 @@
-# Mr.Lewi Personal AI — Updated starter (v2)
+# Mr.Lewi AI – አዲስ የሙከራ ቅጂ
 
-ይህ ስሪት የአሁኑን ጥቁር/አረንጓዴ/ቀይ ዲዛይን እና ዋና ባህሪያት ይጠብቃል፣ ግን ሚስጥራዊ ቁልፎችን ከBrowser ወደ Server ያዛውራል።
+ይህ ፎልደር ከዋናው ፕሮጀክት የተለየ ቅጂ ነው። ዋናው Render አገልግሎት አልተቀየረም እና አዲሱ ቅጂ አልተደረገም Deploy።
 
-## በዚህ ፓኬጅ ያሉት
-- `public/index.html` — የWebsite መዋቅር
-- `public/style.css` — የቀድሞው ዲዛይን የተጠበቀበት CSS
-- `public/app.js` — የLogin፣ Chat፣ PDF/Image Upload፣ Sources፣ Memory Backup እና Telegram አሠራር
-- `server.js` — የደህንነት Backend፣ Gemini እና Telegram API ጥሪዎች፣ የጋራ Memory Database
-- `.env.example` — በServer ላይ የሚቀመጡ ሚስጥራዊ ቁልፎች ምሳሌ
+## AI ሞዴል
 
-## አስፈላጊ ልዩነት
-ይህ ከTrebEdit ብቻ በመክፈት ሙሉ በሙሉ የሚሠራ የStatic HTML ፕሮጀክት አይደለም። Node.js Backend በServer ላይ መሮጥ አለበት። ወደፊት Android App ሲሠራ ተመሳሳይ `/api/login`, `/api/chat`, `/api/history` እና `/api/telegram` መጠቀም ይችላል።
+- Gemini API model: `gemini-3.8-flash`
+- `GEMINI_ENABLE_SEARCH=false` በነባሪ ነው። በGemini 3.8 Flash የነፃ እቅድ Google Search grounding አይገኝም። በሚከፈል እቅድ ከተነቃ ብቻ `true` አድርግ።
+- የነፃ እቅድ ገደቦች በGoogle AI Studio የፕሮጀክት መለያ ላይ ይመረኮዛሉ።
 
-## ማስነሳት
-1. በNode.js የሚያስተናግድ የServer አገልግሎት ምረጥ። የሚቀጥል (persistent) disk እና HTTPS ያስፈልጋሉ።
-2. ይህን Folder ወደ Server አስገባ።
-3. `.env.example` ን `.env` ብለህ ቅዳ።
-4. `JWT_SECRET` ን በረጅም የዘፈቀደ ሚስጥር ቀይር። `OWNER_PASSWORD_HASH` ለማግኘት የሚከተለውን አስኪድ፦
-   `node -e "import('bcryptjs').then(async b=>console.log(await b.hash('YOUR_STRONG_PASSWORD',12)))"`
-5. `GEMINI_API_KEY`፣ `TELEGRAM_BOT_TOKEN` እና `TELEGRAM_CHANNEL` በServer `.env` ውስጥ ብቻ አስገባ። እነዚህን በChat ውስጥ አትላክ።
-6. በServer ላይ `npm install` ከዚያ `npm start` አስኪድ።
-7. Website URL ክፈት፣ በ`.env` ያስቀመጥከውን username/password ተጠቅመህ ግባ።
+## ማስኬጃ
 
-## ማስጠንቀቂያዎች
-- በዚህ ስሪት የPDF/Image upload ገደብ 18 MB ነው። 180+ ገጽ ያለው ማንኛውም PDF መሰራቱ አይረጋገጥም፤ ትልቅ ሰነዶች የGemini Files API እና የተለየ upload workflow ይፈልጋሉ።
-- SQLite ዳታቤዝ የሚቀመጠው `mr-lewi.sqlite` ነው። በhosting ላይ persistent private disk እንዲኖረው አድርግ፤ ephemeral disk ከሆነ ዳታ ሊጠፋ ይችላል።
-- ይህ የአንድ ባለቤት (single-owner) Login ነው። የWebsite እና የAndroid App ተመሳሳይ Server ሲጠቀሙ ተመሳሳይ Memory ያገኛሉ።
-- በProduction ላይ HTTPS አስፈላጊ ነው። `.env` እና `mr-lewi.sqlite` በpublic web folder ውስጥ አታስቀምጥ።
-- Gemini የGoogle Search grounding ሲጠቀም የሚመለሱ የድረ-ገጽ ምንጮች በመልሱ ስር ይታያሉ።
+- Root directory: `mr-lewi-ai-next`
+- Build command: `npm install`
+- Start command: `npm start`
+- Node.js: 20+
 
-`Hiwua.ttf` ካለህ በ`public/` ውስጥ አስቀምጠው፤ ከሌለ የተለመደ Courier ፎንት ይጠቀማል። `icon.png` ካለህ እሱንም በ`public/` ውስጥ አስቀምጥ።
+የሚያስፈልጉ የአካባቢ ተለዋዋጮችን በ`.env.example` ውስጥ ተመልከት። እውነተኛ API keys፣ passcodes ወይም Firebase private keys በGitHub ላይ አትጫን።
+
+## Cloud Memory
+
+በነባሪ `FIRESTORE_CHAT_COLLECTION=mrlewi_chat` ነው፤ ይህም ከዋናው አፕ ጋር ተመሳሳይ Cloud Memory ይጠቀማል። ሙከራ ሲደረግ በተለየ ታሪክ ለመስራት `mrlewi_chat_next` እንደ collection ስም መጠቀም ይቻላል።
+
+ይህ ቅጂ በግልጽ ፈቃድ እስኪሰጥ ድረስ ወደ Render አይደረግም Deploy።
