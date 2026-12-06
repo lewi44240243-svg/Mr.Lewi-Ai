@@ -179,7 +179,7 @@ app.post('/api/chat', authMiddleware, async (req, res) => {
     const data = await response.json();
 
     if (!response.ok) {
-      console.error('Gemini API error:', data);
+      console.error('Gemini API error:', JSON.stringify({ code: data.error?.code, status: data.error?.status, message: data.error?.message, details: data.error?.details }, null, 2));
       return res.status(response.status).json({
         error: data.error?.message || 'Gemini API request failed'
       });
