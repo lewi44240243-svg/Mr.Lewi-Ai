@@ -246,7 +246,7 @@ app.post('/api/pdf/analyze', authMiddleware, async (req, res) => {
     await pdf.destroy();
 
     const userTask = String(message || 'ይህን PDF በጥልቀት አብራራልኝ።').slice(0, 5000);
-    if (totalText < 80) {
+    if (totalText < 80 || pages.some(page => page.text.length < 40)) {
       const prompt = `The attached PDF may be scanned. Read it visually using OCR. ${userTask}\n\nExplain the document in clear, simple Amharic unless the user explicitly requests another language. Cover every page in order, label page numbers, explain important terms and examples, and clearly mention any unreadable page. Do not claim to have read pages you cannot inspect.`;
       const reply = await callGemini([
         { text: prompt },
