@@ -331,7 +331,8 @@ async function sendMessage() {
 
     showStatus('AI በመመለስ ላይ...');
 
-    const response = await fetch('/api/chat', {
+    const pdfAnalysis = fileToSend?.type === 'application/pdf';
+    const response = await fetch(pdfAnalysis ? '/api/pdf/analyze' : '/api/chat', {
       method: 'POST',
       headers: apiHeaders(),
       body: JSON.stringify({
