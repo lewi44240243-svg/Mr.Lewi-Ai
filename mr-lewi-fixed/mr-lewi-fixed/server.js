@@ -4,6 +4,7 @@ import dotenv from 'dotenv';
 import helmet from 'helmet';
 import rateLimit from 'express-rate-limit';
 import jwt from 'jsonwebtoken';
+import path from 'node:path';
 import { initializeApp, cert, getApps } from 'firebase-admin/app';
 import { getFirestore, FieldValue } from 'firebase-admin/firestore';
 
@@ -272,7 +273,7 @@ app.get('/api/health', (req, res) => {
 
 app.get('/icon.png', (req, res) => {
   res.type('image/jpeg');
-  res.sendFile('../icon.png', { root: process.cwd() });
+  res.sendFile(path.resolve(process.cwd(), '../icon.png'));
 });
 
 app.use(express.static('public'));
