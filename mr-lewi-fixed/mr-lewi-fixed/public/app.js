@@ -42,13 +42,15 @@ function showStatus(message) {
 }
 
 function showLogin() {
-  if (elements.authScreen) elements.authScreen.style.display = '';
+  // Keep the login overlay visible until the user successfully signs in.
+  if (elements.authScreen) elements.authScreen.style.display = 'flex';
   if (elements.inputArea) elements.inputArea.style.display = 'none';
 }
 
 function showApp() {
+  // Hide login and explicitly show the chat composer after authentication.
   if (elements.authScreen) elements.authScreen.style.display = 'none';
-  if (elements.inputArea) elements.inputArea.style.display = '';
+  if (elements.inputArea) elements.inputArea.style.display = 'flex';
 }
 
 function addMessage(role, text) {
