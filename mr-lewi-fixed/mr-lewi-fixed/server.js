@@ -5,6 +5,7 @@ import helmet from 'helmet';
 import rateLimit from 'express-rate-limit';
 import jwt from 'jsonwebtoken';
 import path from 'node:path';
+import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { initializeApp, cert, getApps } from 'firebase-admin/app';
 import { getFirestore, FieldValue } from 'firebase-admin/firestore';
 
@@ -46,7 +47,7 @@ app.set('trust proxy', 1);
 app.use(helmet({
   contentSecurityPolicy: false
 }));
-app.use(express.json({ limit: '10mb' }));
+app.use(express.json({ limit: '20mb' }));
 
 const apiLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
@@ -158,6 +159,123 @@ function getAddisAbabaDateContext() {
   }).format(now);
   return `Current date and time in Addis Ababa, Ethiopia: ${gregorian}. Ethiopian calendar date: ${ethiopian}. Use this live date when asked about today; never guess or reuse an old date.`;
 }
+
+
+async function callGemini(parts) {
+  const response = await fetch(
+    'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent',
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-goog-api-key': process.env.GEMINI_API_KEY
+      },
+      body: JSON.stringify({
+        systemInstruction: {
+          parts: [{ text: `You are Mr.Lewi Personal AI. Respond in the same language as the user. Be accurate, explain clearly, and never invent information. ${getAddisAbabaDateContext()}` }]
+        },
+        contents: [{ role: 'user', parts }]
+      })
+    }
+  );
+  const data = await response.json();
+  if (!response.ok) {
+    const error = new Error(data.error?.message || 'Gemini API request failed');
+    error.status = response.status;
+    throw error;
+  }
+  return data.candidates?.[0]?.content?.parts?.map(part => part.text || '').join('') || '';
+}
+
+function splitPdfPages(pages, maxChars = 14000) {
+  const chunks = [];
+  let current = [];
+  let size = 0;
+  for (const page of pages) {
+    const text = page.text || '[No selectable text found on this page.]';
+    const pieces = [];
+    for (let offset = 0; offset < text.length; offset += 9000) {
+      pieces.push(text.slice(offset, offset + 9000));
+    }
+    for (const piece of pieces) {
+      const block = `PAGE ${page.number}${pieces.length > 1 ? ' (continued)' : ''}:\n${piece}`;
+      if (current.length && size + block.length > maxChars) {
+        chunks.push(current.join('\n\n'));
+        current = [];
+        size = 0;
+      }
+      current.push(block);
+      size += block.length;
+    }
+  }
+  if (current.length) chunks.push(current.join('\n\n'));
+  return chunks;
+}
+
+app.post('/api/pdf/analyze', authMiddleware, async (req, res) => {
+  try {
+    const { message = '', attachment } = req.body || {};
+    if (attachment?.mimeType !== 'application/pdf' || typeof attachment?.data !== 'string') {
+      return res.status(400).json({ error: 'እባክህ PDF ፋይል ምረጥ።' });
+    }
+    const pdfBuffer = Buffer.from(attachment.data, 'base64');
+    if (!pdfBuffer.length || pdfBuffer.length > 12 * 1024 * 1024) {
+      return res.status(413).json({ error: 'PDF-ው ባዶ ነው ወይም ከ12MB በላይ ነው። እባክህ ትንሽ ፋይል ላክ።' });
+    }
+
+    const pdf = await getDocument({
+      data: new Uint8Array(pdfBuffer),
+      useSystemFonts: true,
+      disableFontFace: true
+    }).promise;
+    if (pdf.numPages > 1000) {
+      await pdf.destroy();
+      return res.status(413).json({ error: 'PDF-ው ከ1000 ገጽ በላይ ነው። በክፍል ከፍለህ ላክ።' });
+    }
+
+    const pages = [];
+    let totalText = 0;
+    for (let number = 1; number <= pdf.numPages; number++) {
+      const page = await pdf.getPage(number);
+      const content = await page.getTextContent();
+      const text = content.items.map(item => typeof item.str === 'string' ? item.str : '').join(' ').replace(/\\s+/g, ' ').trim();
+      pages.push({ number, text });
+      totalText += text.length;
+      page.cleanup();
+    }
+    await pdf.destroy();
+
+    const userTask = String(message || 'ይህን PDF በጥልቀት አብራራልኝ።').slice(0, 5000);
+    if (totalText < 80) {
+      const prompt = `The attached PDF may be scanned. Read it visually using OCR. ${userTask}\n\nExplain the document in clear, simple Amharic unless the user explicitly requests another language. Cover every page in order, label page numbers, explain important terms and examples, and clearly mention any unreadable page. Do not claim to have read pages you cannot inspect.`;
+      const reply = await callGemini([
+        { text: prompt },
+        { inlineData: { mimeType: 'application/pdf', data: pdfBuffer.toString('base64') } }
+      ]);
+      return res.json({ reply, pageCount: pdf.numPages, mode: 'visual-pdf' });
+    }
+
+    const chunks = splitPdfPages(pages);
+    if (chunks.length > 80) {
+      return res.status(413).json({ error: 'PDF-ው በጣም ረጅም ነው። በትንንሽ ክፍሎች ከፍለህ ላክ።' });
+    }
+
+    const sections = [];
+    for (let index = 0; index < chunks.length; index++) {
+      const prompt = `The user asks: ${userTask}\n\nThis is part ${index + 1} of ${chunks.length} of a PDF with ${pdf.numPages} pages. Analyze ONLY the page text supplied below, preserving page numbers and order. Explain each page in detailed but simple Amharic (unless another language is requested), define difficult terms, explain examples, extract key facts, and do not skip any supplied page. If a page has no selectable text, say so. Do not invent missing content.\n\n${chunks[index]}`;
+      const result = await callGemini([{ text: prompt }]);
+      sections.push(`## የPDF ክፍል ${index + 1} / ${chunks.length}\n${result || 'ለዚህ ክፍል መልስ አልተገኘም።'}`);
+    }
+
+    const reply = `PDF-ው ${pdf.numPages} ገጾች አሉት። በ${chunks.length} ክፍሎች ተከፍሎ ተተንትኗል።\n\n${sections.join('\n\n')}`;
+    res.json({ reply, pageCount: pdf.numPages, chunkCount: chunks.length, mode: 'text-chunks' });
+  } catch (error) {
+    console.error('PDF analysis error:', error);
+    res.status(error.status || 500).json({
+      error: error.message || 'PDF ማንበብ አልተሳካም።'
+    });
+  }
+});
 
 app.post('/api/chat', authMiddleware, async (req, res) => {
   try {
