@@ -170,8 +170,7 @@ app.post('/api/chat', authMiddleware, async (req, res) => {
           'x-goog-api-key': process.env.GEMINI_API_KEY
         },
         body: JSON.stringify({
-          contents: [{ role: 'user', parts }],
-          tools: [{ googleSearch: {} }]
+          contents: [{ role: 'user', parts }]
         })
       }
     );
