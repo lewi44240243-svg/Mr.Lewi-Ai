@@ -158,7 +158,7 @@ function getAddisAbabaDateContext() {
   return `Current date and time in Addis Ababa, Ethiopia: ${gregorian}. Ethiopian calendar date: ${ethiopian}. Use this live date when asked about today; never guess or reuse an old date.`;
 }
 
-app.post('/api/chat', authMiddleware, async (req, res) =>
+app.post('/api/chat', authMiddleware, async (req, res) => {
   try {
     const { message, attachment } = req.body || {};
 
