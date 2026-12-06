@@ -464,9 +464,6 @@ if (elements.clearHistoryBtn) {
   elements.clearHistoryBtn.addEventListener('click', clearHistory);
 }
 
-if (authToken) {
-  showApp();
-  loadCloudHistory();
-} else {
-  showLogin();
-}
+// Always show the lock screen when the app is opened.
+// The saved token remains available and is reused after the passcode is verified.
+showLogin();
