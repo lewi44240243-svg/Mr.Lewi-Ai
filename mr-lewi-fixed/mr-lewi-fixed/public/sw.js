@@ -1,4 +1,4 @@
-const CACHE_NAME = "mr-lewi-shell-v2";
+const CACHE_NAME = "mr-lewi-shell-v3";
 const APP_SHELL = ["/", "/index.html", "/style.css", "/app.js", "/manifest.json", "/icon.png"];
 
 self.addEventListener("install", (event) => {
