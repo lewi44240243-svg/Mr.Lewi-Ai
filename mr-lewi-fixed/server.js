@@ -238,6 +238,11 @@ app.get('/api/health', (req, res) => {
   res.json({ status: 'ok' });
 });
 
+app.get('/icon.png', (req, res) => {
+  res.type('image/jpeg');
+  res.sendFile('icon.png', { root: process.cwd() });
+});
+
 app.use(express.static('public'));
 
 app.listen(PORT, () => {
