@@ -144,9 +144,9 @@ app.post('/api/history', authMiddleware, async (req, res) => {
 });
 
 function needsWebSearch(message) {
-  return /\b(latest|today|current|recent|news|weather|forecast|price|score|result|update|2026|2025)\b|ዛሬ|አሁን|ወቅታዊ|ዜና|የዛሬ|ዋጋ|ውጤት|ስንት ሰዓት|ምን ተፈጠረ/iu.test(String(message || ''));
+  // Calendar/date questions use the live server clock and do not need Search Grounding.
+  return /\b(latest|recent|news|weather|forecast|price|score|result|update)\b|ወቅታዊ|ዜና|የዛሬ ዜና|ዋጋ|ውጤት|የአየር ሁኔታ|የዛሬ ጨዋታ/iu.test(String(message || ''));
 }
-
 function getAddisAbabaDateContext() {
   const now = new Date();
   const gregorian = new Intl.DateTimeFormat('en-GB', {
