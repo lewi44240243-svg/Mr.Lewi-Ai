@@ -48,9 +48,14 @@ function showLogin() {
 }
 
 function showApp() {
-  // Hide login and explicitly show the chat composer after authentication.
+  // Reveal the authenticated chat UI and its controls.
   if (elements.authScreen) elements.authScreen.style.display = 'none';
-  if (elements.inputArea) elements.inputArea.style.display = 'flex';
+  if (elements.inputArea) {
+    elements.inputArea.style.display = 'flex';
+    elements.inputArea.style.visibility = 'visible';
+  }
+  if (elements.settingsOpen) elements.settingsOpen.style.display = 'inline-flex';
+  if (elements.logoutBtn) elements.logoutBtn.style.display = 'inline-flex';
 }
 
 function addMessage(role, text) {
