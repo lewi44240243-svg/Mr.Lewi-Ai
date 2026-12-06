@@ -1,4 +1,4 @@
-const CACHE_NAME = "mr-lewi-shell-v3";
+const CACHE_NAME = "mr-lewi-shell-v4";
 const APP_SHELL = ["/", "/index.html", "/style.css", "/app.js", "/manifest.json", "/icon.png"];
 
 self.addEventListener("install", (event) => {
@@ -28,13 +28,21 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  if (request.mode === "navigate") {
+  // Always check the network first for the app shell so a deployment
+  // cannot leave the installed PWA showing an old or mismatched UI.
+  const isAppShell = request.mode === "navigate" ||
+    ["/app.js", "/style.css", "/index.html"].includes(url.pathname);
+
+  if (isAppShell) {
     event.respondWith(
       fetch(request).then((response) => {
-        const copy = response.clone();
-        caches.open(CACHE_NAME).then((cache) => cache.put("/index.html", copy));
+        if (response.ok) {
+          const copy = response.clone();
+          const cacheKey = request.mode === "navigate" ? "/index.html" : request;
+          caches.open(CACHE_NAME).then((cache) => cache.put(cacheKey, copy));
+        }
         return response;
-      }).catch(() => caches.match("/index.html"))
+      }).catch(() => caches.match(request).then((cached) => cached || caches.match("/index.html")))
     );
     return;
   }
